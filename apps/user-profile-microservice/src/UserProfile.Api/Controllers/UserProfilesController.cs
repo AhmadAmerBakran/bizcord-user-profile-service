@@ -38,7 +38,8 @@ public sealed class UserProfilesController : ControllerBase
             return InvalidUserId();
         }
 
-        if (!User.IsInRole("admin") && User.FindFirst("sub")?.Value != userId.ToString())
+        if (!User.IsInRole("admin") &&
+            (!Guid.TryParse(User.FindFirst("sub")?.Value, out var subjectId) || subjectId != userId))
         {
             return Forbid();
         }

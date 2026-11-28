@@ -4,6 +4,10 @@ This repository contains the User Profile microservice for Bizcord, a Discord-li
 
 The service is being developed incrementally through the course. It currently contains the user-profile domain model, shared contracts, a CRUD REST API, an in-memory repository and the RabbitMQ messaging abstraction.
 
+## Compulsory assignment 2
+
+Start with the [submission guide](docs/README.md). It covers weeks 43 to 47, the design choices, the commands for running the solution and the checks used to verify it.
+
 ## Repository layout
 
 ```text

@@ -1,6 +1,6 @@
 # Week 45 security
 
-This branch starts from `feat/week-44-reliability` so the reliability changes remain in place. The week 43 API gateway work was saved separately; the route file here is based on that configuration and adds the internal-only route. It should replace the previous week 43 route file when installing it into the lecturer's separate gateway clone.
+The security work builds on the week 44 reliability changes. The week 43 API gateway work was saved separately; the route file here is based on that configuration and adds the internal-only route. It should replace the previous week 43 route file when installing it into the lecturer's separate gateway clone.
 
 ## East/west security
 
@@ -25,7 +25,7 @@ Copy the gateway configuration into a separate clone of https://github.com/patri
 .\week45\api-gateway\install.ps1 -GatewayPath C:\path\to\api-gateway
 ```
 
-Run `python week45/api-gateway/check_config.py` to check the route configuration's structure. This is only a static check. Real HTTP tests still need the gateway, API, RabbitMQ and valid test tokens.
+Run `python week45/api-gateway/check_config.py` to check the route configuration's structure. The current [running guide](../docs/Running%20the%20Solution.md#gateway-and-profile-api) explains how to start the gateway and API with the same runtime key and compatible ports.
 
 The Week 45 Vault setup is described in `week45/vault/README.md`.
 
@@ -40,9 +40,9 @@ Follow [the Vault setup](vault/README.md) for initialization, unsealing, a read-
 After starting the lecturer's gateway at port 8080 and the User Profile API at port 5194, run:
 
 ```powershell
-.\week45\api-gateway\test-week45.ps1
+python week45/api-gateway/test_gateway.py
 ```
 
-The script checks 401 for no token, 403 for insufficient role or scope, and 404 for a permitted read of a nonexistent profile at both the gateway and the direct service address. It gets exercise JWTs from the lecturer's `/faucet`.
+The script creates a disposable profile, checks direct and proxied HTTP responses, rejects missing or invalid tokens and insufficient roles or scopes, verifies the subject transformation, and tests internal access against both the gateway and the receiving API. It gets exercise JWTs from the lecturer's `/faucet`.
 
-The repository CI also runs Vault parser unit tests, direct API authorization integration tests and the container startup smoke test. Without `dotnet` and Docker in the current environment, their runtime results are not verified here.
+The CI workflow runs the HTTP checks, Vault parser unit tests, direct API authorization integration tests, and container smoke tests. See the [Actions results](https://github.com/AhmadAmerBakran/bizcord-user-profile-service/actions) for the outcome of each run.

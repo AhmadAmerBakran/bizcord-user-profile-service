@@ -109,3 +109,44 @@ jobs:
 
           docker compose -f "$compose" ps
           exit 1
+
+  gateway:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ocelot routing and authorization end-to-end
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AUTHENTICATION_PROVIDER_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$AUTHENTICATION_PROVIDER_KEY"
+          export PROFILE_HTTP_PORT=5194
+          gateway_dir="$(mktemp -d)"
+          profile=(docker compose -p w48profile -f apps/user-profile-microservice/docker-compose.yml)
+          gateway=(docker compose -p w48gateway -f "$gateway_dir/docker-compose.yml" -f "$PWD/week45/api-gateway/compose.override.yaml")
+          cleanup() {
+            "${gateway[@]}" logs --no-color || true
+            "${profile[@]}" logs --no-color fluentd || true
+            "${gateway[@]}" down -v || true
+            "${profile[@]}" down -v || true
+            rm -rf "$gateway_dir"
+          }
+          trap cleanup EXIT
+          git clone https://github.com/patrickstolc/api-gateway.git "$gateway_dir"
+          git -C "$gateway_dir" checkout 1af5ca9ecb2da594487839fb90cbe6377f4edcca
+          cp week45/api-gateway/ocelot.user-profile.json "$gateway_dir/src/Configuration/"
+          "${profile[@]}" up --build -d
+          "${gateway[@]}" up --build -d
+          for attempt in {1..60}; do
+            direct="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 3 http://localhost:5194/api/user-profiles || true)"
+            proxy="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 3 http://localhost:8080/user-profiles || true)"
+            if [ "$direct" = "401" ] && [ "$proxy" = "401" ]; then
+              python3 week45/api-gateway/test_gateway.py
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Gateway or profile API did not become ready" >&2
+          exit 1
