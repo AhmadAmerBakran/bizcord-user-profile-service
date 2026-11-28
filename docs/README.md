@@ -19,6 +19,6 @@ Read [Running the Solution](Running%20the%20Solution.md) for the local setup and
 | 47 | Logging sidecar | [Compose](../apps/user-profile-microservice/docker-compose.yml), [Fluentd configuration](../apps/user-profile-microservice/fluentd/fluent.conf) |
 | 47 | GraphQL presentation | [ProfileQuery](../apps/user-profile-microservice/src/UserProfile.Api/GraphQL/ProfileQuery.cs), [week 47 notes](../week47/README.md) |
 
-The [CI workflow](../.github/workflows/ci.yml) runs the existing tests, the Vault and Fluentd smoke tests, and the real gateway checks. The [Actions page](../../actions) contains the actual run results; the instructions do not assume a check passed until the run succeeds.
+The [CI workflow](../.github/workflows/ci.yml) runs the existing tests, the Vault and Fluentd smoke tests, and the real gateway checks. The [Actions page](https://github.com/AhmadAmerBakran/bizcord-user-profile-service/actions) contains the actual run results; the instructions do not assume a check passed until the run succeeds.
 
 The profile service uses in-memory data for the course. The payment, subscription and notification participants are local simulations. No external payment is made or email sent. This is a teaching setup, not a production deployment.

@@ -41,4 +41,4 @@ dotnet test apps/user-profile-microservice/tests/UserProfile.IntegrationTests/Us
 dotnet test week46/PremiumSagaDemo.Tests/PremiumSagaDemo.Tests.csproj --configuration Release
 ```
 
-The integration and Saga broker tests require RabbitMQ. The CI workflow also builds the API and Saga images, validates Compose configuration and performs the Vault, Fluentd and Ocelot runtime checks. See [Actions](../../actions) for the actual outcomes. A failing check should be investigated rather than marked as passed in the documentation.
+The integration and Saga broker tests require RabbitMQ. The CI workflow also builds the API and Saga images, validates Compose configuration and performs the Vault, Fluentd and Ocelot runtime checks. See [Actions](https://github.com/AhmadAmerBakran/bizcord-user-profile-service/actions) for the actual outcomes. A failing check should be investigated rather than marked as passed in the documentation.

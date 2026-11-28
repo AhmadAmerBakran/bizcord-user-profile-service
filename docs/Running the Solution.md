@@ -13,12 +13,17 @@ $env:AUTHENTICATION_PROVIDER_KEY = [guid]::NewGuid().ToString("N") + [guid]::New
 $env:PROFILE_HTTP_PORT = "5194"
 $gateway = "../api-gateway"
 git clone https://github.com/patrickstolc/api-gateway.git $gateway
-git -C $gateway checkout 1af5ca9ecb2da594487839fb90cbe6377f4edcca
+git -C $gateway switch -c user-profile-routes 1af5ca9ecb2da594487839fb90cbe6377f4edcca
 Copy-Item week45/api-gateway/ocelot.user-profile.json "$gateway/src/Configuration/ocelot.user-profile.json" -Force
 git -C $gateway add src/Configuration/ocelot.user-profile.json
 git -C $gateway commit -m "Configure User Profile routes"
 docker compose -f apps/user-profile-microservice/docker-compose.yml up --build -d
 docker compose -f "$gateway/docker-compose.yml" -f week45/api-gateway/compose.override.yaml up --build -d
+```
+
+Wait for both containers to start, then run the HTTP checks:
+
+```powershell
 python week45/api-gateway/test_gateway.py
 ```
 
