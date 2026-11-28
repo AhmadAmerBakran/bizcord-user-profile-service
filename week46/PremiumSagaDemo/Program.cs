@@ -4,6 +4,8 @@ using UserProfile.Api.Messaging;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddMessageClient(builder.Configuration);
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 
 var role = builder.Configuration["Saga:Role"]?.ToLowerInvariant() ?? "coordinator";
 var stateFile = builder.Configuration["Saga:StateFile"]

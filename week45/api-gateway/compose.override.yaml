@@ -1,0 +1,4 @@
+services:
+  api-gateway:
+    environment:
+      AuthenticationProviderKey: "${AUTHENTICATION_PROVIDER_KEY:?Set AUTHENTICATION_PROVIDER_KEY before starting the gateway}"

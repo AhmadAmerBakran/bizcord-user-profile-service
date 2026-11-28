@@ -49,53 +49,15 @@ Profiles are stored in memory for now, so restarting the application clears the 
 
 ## Shared model
 
-`UserProfileDto` contains the user id, display name and bio. The internal profile id, value object types and domain behavior are not part of the REST contract.
+`UserProfileDto` contains the user id, display name, bio and premium status. The internal profile id, value object types and domain behavior are not part of the REST contract.
 
 `MessagePostedEvent` is the incoming system contract for a posted message. After handling it, this service publishes `UserProfileActivityUpdatedEvent`. The result includes the original `MessageId`, which makes the message flow traceable across services.
 
 ## Run locally
 
-From this folder:
+The API now requires a signing key and a reachable RabbitMQ broker. The [running guide](../../docs/Running%20the%20Solution.md) has the current commands, including the separate gateway, the Vault setup and the logging sidecar. Follow that guide rather than starting the API without its configuration.
 
-```bash
-cd src/UserProfile.Api
-dotnet restore
-dotnet run
-```
-
-Swagger is available at `/swagger` in the Development environment. `UserProfile.Api.http` also contains sample requests for the CRUD endpoints.
-
-## Docker
-
-The Dockerfile uses .NET 8 and builds the service in stages. The SDK image is only used for restore, build and publish. The final image contains the ASP.NET runtime and the published application. The Docker build context is the repository root so the shared message contracts are available during restore.
-
-Build the image while you are in this folder:
-
-```bash
-docker build -f Dockerfile -t bizcord-user-profile ../..
-```
-
-Run it on port 8080:
-
-```bash
-docker run --rm -p 8080:8080 bizcord-user-profile
-```
-
-For normal development it is easier to start the API together with RabbitMQ using Docker Compose:
-
-```bash
-docker compose up --build
-```
-
-The API is then available on port `8080`. RabbitMQ uses port `5672`, and its management page is available on port `15672` with the development login `bizcord` / `bizcord`.
-
-The Compose file waits until RabbitMQ is running and listening on its AMQP port before starting the API. Inside the Compose network the RabbitMQ service is reached by the name `rabbitmq`, and the API gets its connection string through `RabbitMq__ConnectionString`.
-
-Stop the containers with:
-
-```bash
-docker compose down
-```
+Profiles are stored in memory. The default Compose port is 8080; use PROFILE_HTTP_PORT=5194 when the gateway needs port 8080.
 
 ## Messaging
 
@@ -153,7 +115,7 @@ The integration test uses `host=localhost;username=bizcord;password=bizcord` by 
 
 ## Week 45 security
 
-The Week 45 branch requires bearer authentication for all profile HTTP operations, checks ownership for member reads and restricts a new internal read endpoint to service tokens. Secrets can be loaded from Vault at startup. See [the Week 45 instructions](../../week45/README.md) for the gateway routes and [Vault setup](../../week45/vault/README.md) for local configuration and tests.
+The API requires bearer authentication for all profile HTTP operations, checks ownership for member reads and restricts a new internal read endpoint to service tokens. Secrets can be loaded from Vault at startup. See [the Week 45 instructions](../../week45/README.md) for the gateway routes and [Vault setup](../../week45/vault/README.md) for local configuration and tests.
 
 ## Week 47 logging and GraphQL
 
