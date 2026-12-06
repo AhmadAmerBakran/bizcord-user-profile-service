@@ -1,0 +1,145 @@
+name: Kubernetes lab
+
+on:
+  push:
+    paths:
+      - 'week49/**'
+      - 'apps/user-profile-microservice/**'
+      - 'packages/Shared.Contracts/**'
+      - '.github/workflows/kubernetes.yml'
+  pull_request:
+    paths:
+      - 'week49/**'
+      - 'apps/user-profile-microservice/**'
+      - 'packages/Shared.Contracts/**'
+      - '.github/workflows/kubernetes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: week49
+
+      - name: Check Headlamp and reader permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(kubectl config current-context)" = "kind-week49"
+          kubectl get nodes
+          helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+          helm repo update
+          helm upgrade --install headlamp headlamp/headlamp --namespace kube-system
+          kubectl -n kube-system rollout status deployment/headlamp --timeout=180s
+          kubectl apply -f week49/headlamp-reader.yml
+          reader=system:serviceaccount:default:headlamp-reader
+          test "$(kubectl -n default auth can-i list pods --as="$reader")" = yes
+          test "$(kubectl -n default auth can-i get secrets --as="$reader" || true)" = no
+          test "$(kubectl -n default auth can-i create deployments --as="$reader" || true)" = no
+          kubectl -n default create token headlamp-reader --duration=1h >/dev/null
+          kubectl -n kube-system port-forward service/headlamp 8080:80 >/tmp/headlamp-forward.log 2>&1 &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/ >/dev/null
+
+      - name: Deploy RabbitMQ
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl get storageclass
+          tag="$(curl -fsSL https://api.github.com/repos/rabbitmq/cluster-operator/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          echo "RabbitMQ operator release: $tag"
+          echo "RabbitMQ operator release: $tag" >> "$GITHUB_STEP_SUMMARY"
+          kubectl apply -f "https://github.com/rabbitmq/cluster-operator/releases/download/$tag/cluster-operator.yml"
+          kubectl -n rabbitmq-system rollout status deployment/rabbitmq-cluster-operator --timeout=180s
+          kubectl wait --for=condition=Established crd/rabbitmqclusters.rabbitmq.com --timeout=60s
+          kubectl apply -f week49/rabbitmq.yml
+          for attempt in {1..60}; do
+            if kubectl -n default get statefulset rabbitmq-server >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          kubectl -n default rollout status statefulset/rabbitmq-server --timeout=300s
+          kubectl -n default get rabbitmqcluster rabbitmq
+          kubectl -n default get pods,services,pvc
+
+      - name: Build and deploy User Profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f apps/user-profile-microservice/Dockerfile -t bizcord-user-profile:lab49 .
+          kind load docker-image bizcord-user-profile:lab49 --name week49
+          key="$(openssl rand -hex 32)"
+          echo "::add-mask::$key"
+          echo "AuthenticationProviderKey=$key" >> "$GITHUB_ENV"
+          kubectl -n default create secret generic user-profile-auth --from-literal="signingKey=$key"
+          kubectl apply -f week49/deployment.yml
+          kubectl apply -f week49/service.yml
+          kubectl -n default rollout status deployment/user-profile --timeout=180s
+          kubectl -n default get pods -l app=user-profile
+          kubectl -n default get service user-profile
+          kubectl -n default get endpointslices -l kubernetes.io/service-name=user-profile
+          for attempt in {1..45}; do
+            logs="$(kubectl -n default logs deployment/user-profile --tail=100)"
+            if [[ "$logs" == *"Subscribed to MessagePostedEvent"* ]]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MessagePostedEvent subscription was not ready" >&2
+          exit 1
+
+      - name: Verify HTTP and broker communication
+        shell: bash
+        run: |
+          set -euo pipefail
+          user="$(kubectl -n default get secret rabbitmq-default-user -o jsonpath='{.data.username}' | base64 --decode)"
+          password="$(kubectl -n default get secret rabbitmq-default-user -o jsonpath='{.data.password}' | base64 --decode)"
+          echo "::add-mask::$user"
+          echo "::add-mask::$password"
+          export RabbitMq__ConnectionString="host=127.0.0.1;port=5672;virtualHost=/;username=$user;password=$password"
+          kubectl -n default port-forward service/user-profile 8082:80 >/tmp/profile-forward.log 2>&1 &
+          profile_forward=$!
+          kubectl -n default port-forward service/rabbitmq 15672:15672 5672:5672 >/tmp/broker-forward.log 2>&1 &
+          broker_forward=$!
+          trap 'kill "$profile_forward" "$broker_forward" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS -u "$user:$password" http://127.0.0.1:15672/api/overview >/dev/null
+          for attempt in {1..30}; do
+            status="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8082/api/user-profiles || true)"
+            if [[ "$status" == 401 ]]; then
+              break
+            fi
+            sleep 1
+          done
+          test "$status" = 401
+          dotnet run --project week49/Verification/Verification.csproj --configuration Release
+          kubectl -n default get pods,deployments,services
+          echo "Headlamp reachability, reader RBAC, RabbitMQ management, authenticated HTTP and broker message checks passed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Inspect failures
+        if: failure()
+        run: |
+          kubectl -n default get pods,deployments,services,pvc || true
+          kubectl -n default get events --sort-by=.metadata.creationTimestamp || true
+          kubectl -n rabbitmq-system get pods || true
+          kubectl -n kube-system get pods || true
+
+      - name: Remove lab resources
+        if: always()
+        run: |
+          kubectl -n default delete -f week49/service.yml -f week49/deployment.yml --ignore-not-found || true
+          kubectl -n default delete secret user-profile-auth --ignore-not-found || true
+          kubectl -n default delete -f week49/headlamp-reader.yml --ignore-not-found || true
+          helm uninstall headlamp --namespace kube-system || true
+          kubectl -n default delete -f week49/rabbitmq.yml --ignore-not-found || true
