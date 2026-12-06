@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-profile
+  namespace: default
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: user-profile
+  template:
+    metadata:
+      labels:
+        app: user-profile
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: user-profile
+          image: bizcord-user-profile:lab49
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: ASPNETCORE_URLS
+              value: "http://+:8080"
+            - name: RabbitMQ__Host
+              value: rabbitmq
+            - name: RabbitMQ__Port
+              value: "5672"
+            - name: RabbitMQ__VirtualHost
+              value: "/"
+            - name: RabbitMQ__Username
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-default-user
+                  key: username
+            - name: RabbitMQ__Password
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-default-user
+                  key: password
+            - name: RabbitMq__ConnectionString
+              value: "host=$(RabbitMQ__Host);port=$(RabbitMQ__Port);virtualHost=$(RabbitMQ__VirtualHost);username=$(RabbitMQ__Username);password=$(RabbitMQ__Password)"
+            - name: AuthenticationProviderKey
+              valueFrom:
+                secretKeyRef:
+                  name: user-profile-auth
+                  key: signingKey
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
