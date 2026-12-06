@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Build verification program
+        run: dotnet build week49/Verification/Verification.csproj --configuration Release
       - uses: helm/kind-action@v1.12.0
         with:
           cluster_name: week49
@@ -161,7 +163,7 @@ jobs:
             sleep 1
           done
           test "$status" = 401
-          dotnet run --project week49/Verification/Verification.csproj --configuration Release
+          dotnet run --project week49/Verification/Verification.csproj --configuration Release --no-build
           kubectl -n default get pods,deployments,services
           echo "Headlamp reachability, reader RBAC, RabbitMQ management, authenticated HTTP and broker message checks passed." >> "$GITHUB_STEP_SUMMARY"
 

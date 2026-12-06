@@ -98,8 +98,8 @@ static string Token(string key, Guid subject, string scope)
     static string Encode(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    var header = Encode(JsonSerializer.SerializeToUtf8Bytes(new { alg = "HS256", typ = "JWT" }));
-    var payload = Encode(JsonSerializer.SerializeToUtf8Bytes(new
+    var header = Encode(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { alg = "HS256", typ = "JWT" }));
+    var payload = Encode(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
     {
         sub = subject.ToString(), role = "admin", scope,
         exp = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds()
