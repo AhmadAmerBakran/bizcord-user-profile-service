@@ -37,22 +37,30 @@ Open http://localhost:8080, sign in with the token and select the default namesp
 
 ## Task 2: RabbitMQ
 
-Check the context again and make sure there is a default StorageClass.
+Check the context again and make sure there is a default StorageClass. Operator 2.23.3 requires cert-manager for its webhooks. The versions below use Kubernetes 1.32–1.35; check `kubectl version` and the [cert-manager compatibility table](https://cert-manager.io/docs/releases/) if your local version differs. Do not reinstall cert-manager if a compatible instance is already running.
 
 ```powershell
 kubectl config current-context
 kubectl get storageclass
-kubectl apply -f "https://github.com/rabbitmq/cluster-operator/releases/latest/download/cluster-operator.yml"
+kubectl version
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.20.5/cert-manager.yaml
+kubectl -n cert-manager rollout status deployment/cert-manager --timeout=180s
+kubectl -n cert-manager rollout status deployment/cert-manager-cainjector --timeout=180s
+kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=180s
+kubectl wait --for=condition=Established crd/certificates.cert-manager.io crd/issuers.cert-manager.io --timeout=60s
+kubectl apply -f https://github.com/rabbitmq/cluster-operator/releases/download/v2.23.3/cluster-operator.yml
+kubectl -n rabbitmq-system wait --for=condition=Ready certificate --all --timeout=180s
 kubectl -n rabbitmq-system rollout status deployment/rabbitmq-cluster-operator --timeout=180s
 kubectl wait --for=condition=Established crd/rabbitmqclusters.rabbitmq.com --timeout=60s
 kubectl -n rabbitmq-system get deployment rabbitmq-cluster-operator -o jsonpath='{.spec.template.spec.containers[*].image}'
 kubectl apply -f week49/rabbitmq.yml
 kubectl -n default get rabbitmqcluster rabbitmq
 kubectl -n default rollout status statefulset/rabbitmq-server --timeout=300s
+kubectl -n default wait --for=condition=Ready pod/rabbitmq-server-0 --timeout=180s
 kubectl -n default get pods,services,pvc
 ```
 
-If the StatefulSet has not been created yet, check the operator logs and repeat the rollout check after reconciliation. Note the operator image tag that actually worked; use the corresponding release tag in the installation URL for repeat runs. One broker is enough for this lab, not for high availability. Allow enough Docker Desktop CPU, RAM and disk for the operator and its broker.
+If the StatefulSet has not been created yet, check the operator logs and repeat the rollout check after reconciliation. If the certificate webhook is still starting, wait for the cert-manager deployments and retry the operator apply. If the RabbitMQ admission webhook is not yet ready, retry the RabbitMQ manifest after the operator and its certificates are ready. The operator tag is pinned so repeat runs use the same release. One broker is enough for this lab, not for high availability. Allow enough Docker Desktop CPU, RAM and disk for the operator and its broker.
 
 For troubleshooting:
 
@@ -163,6 +171,8 @@ Remove-Item Env:AuthenticationProviderKey, Env:RabbitMq__ConnectionString -Error
 Remove-Variable user,password -ErrorAction SilentlyContinue
 ```
 
-Delete the RabbitMQ cluster with `kubectl delete -f week49/rabbitmq.yml` only if its data is no longer needed. Check retained PVCs/PVs and remove them deliberately rather than wiping other volumes. Keep the operator if another lab uses it.
+Delete the RabbitMQ cluster with `kubectl delete -f week49/rabbitmq.yml` only if its data is no longer needed. Check retained PVCs/PVs and remove them deliberately rather than wiping other volumes. Keep the operator and cert-manager if another lab uses them. Do not remove their CRDs or namespace indiscriminately.
 
-References: [Headlamp](https://headlamp.dev/docs/latest/installation/in-cluster/), [RabbitMQ operator quickstart](https://www.rabbitmq.com/kubernetes/operator/quickstart-operator), [Services](https://kubernetes.io/docs/concepts/services-networking/service/), [Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/).
+The [Kubernetes lab workflow](../.github/workflows/kubernetes.yml) runs the same manifests in a temporary kind cluster and checks the reader permissions, broker storage and authenticated management API, Service endpoints and the HTTP and AMQP verification program. The visual dashboard checks still need to be done on Docker Desktop.
+
+References: [cert-manager installation](https://cert-manager.io/docs/installation/kubectl/), [Headlamp](https://headlamp.dev/docs/latest/installation/in-cluster/), [RabbitMQ operator quickstart](https://www.rabbitmq.com/kubernetes/operator/quickstart-operator), [Services](https://kubernetes.io/docs/concepts/services-networking/service/), [Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/).

@@ -57,13 +57,32 @@ jobs:
         run: |
           set -euo pipefail
           kubectl get storageclass
-          tag="$(curl -fsSL https://api.github.com/repos/rabbitmq/cluster-operator/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.20.5/cert-manager.yaml
+          for component in cert-manager cert-manager-cainjector cert-manager-webhook; do
+            kubectl -n cert-manager rollout status deployment/"$component" --timeout=180s
+          done
+          kubectl wait --for=condition=Established crd/certificates.cert-manager.io crd/issuers.cert-manager.io --timeout=60s
+          tag=v2.23.3
           echo "RabbitMQ operator release: $tag"
           echo "RabbitMQ operator release: $tag" >> "$GITHUB_STEP_SUMMARY"
-          kubectl apply -f "https://github.com/rabbitmq/cluster-operator/releases/download/$tag/cluster-operator.yml"
+          operator="https://github.com/rabbitmq/cluster-operator/releases/download/$tag/cluster-operator.yml"
+          for attempt in {1..30}; do
+            if kubectl apply -f "$operator"; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then exit 1; fi
+            sleep 3
+          done
+          kubectl -n rabbitmq-system wait --for=condition=Ready certificate --all --timeout=180s
           kubectl -n rabbitmq-system rollout status deployment/rabbitmq-cluster-operator --timeout=180s
           kubectl wait --for=condition=Established crd/rabbitmqclusters.rabbitmq.com --timeout=60s
-          kubectl apply -f week49/rabbitmq.yml
+          for attempt in {1..30}; do
+            if kubectl apply -f week49/rabbitmq.yml; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then exit 1; fi
+            sleep 3
+          done
           for attempt in {1..60}; do
             if kubectl -n default get statefulset rabbitmq-server >/dev/null 2>&1; then
               break
@@ -71,8 +90,20 @@ jobs:
             sleep 2
           done
           kubectl -n default rollout status statefulset/rabbitmq-server --timeout=300s
+          kubectl -n default wait --for=condition=Ready pod/rabbitmq-server-0 --timeout=180s
           kubectl -n default get rabbitmqcluster rabbitmq
           kubectl -n default get pods,services,pvc
+          kubectl -n default get pvc -o json | python3 -c 'import json,sys; items=json.load(sys.stdin)["items"]; claims=[p for p in items if p["metadata"]["name"].endswith("rabbitmq-server-0")]; assert claims and all(p["status"]["phase"]=="Bound" for p in claims)'
+          user="$(kubectl -n default get secret rabbitmq-default-user -o jsonpath='{.data.username}' | base64 --decode)"
+          password="$(kubectl -n default get secret rabbitmq-default-user -o jsonpath='{.data.password}' | base64 --decode)"
+          test -n "$user" && test -n "$password" && test "$user" != guest
+          echo "::add-mask::$user"
+          echo "::add-mask::$password"
+          kubectl -n default port-forward service/rabbitmq 15672:15672 >/tmp/management-forward.log 2>&1 &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS -u "$user:$password" http://127.0.0.1:15672/api/overview >/dev/null
+          echo "RabbitMQ Ready, PVC Bound, authenticated management API reachable." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and deploy User Profile
         shell: bash
@@ -90,6 +121,13 @@ jobs:
           kubectl -n default get pods -l app=user-profile
           kubectl -n default get service user-profile
           kubectl -n default get endpointslices -l kubernetes.io/service-name=user-profile
+          for attempt in {1..30}; do
+            if kubectl -n default get endpointslices -l kubernetes.io/service-name=user-profile -o json | python3 -c 'import json,sys; assert any(e.get("conditions",{}).get("ready") is True for s in json.load(sys.stdin)["items"] for e in s.get("endpoints",[]))'; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then exit 1; fi
+            sleep 2
+          done
           for attempt in {1..45}; do
             logs="$(kubectl -n default logs deployment/user-profile --tail=100)"
             if [[ "$logs" == *"Subscribed to MessagePostedEvent"* ]]; then
@@ -132,7 +170,8 @@ jobs:
         run: |
           kubectl -n default get pods,deployments,services,pvc || true
           kubectl -n default get events --sort-by=.metadata.creationTimestamp || true
-          kubectl -n rabbitmq-system get pods || true
+          kubectl -n rabbitmq-system get pods,certificates || true
+          kubectl -n cert-manager get pods || true
           kubectl -n kube-system get pods || true
 
       - name: Remove lab resources
